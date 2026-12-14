@@ -1,0 +1,6 @@
+1. Klik pasang-startup.bat, ini akan menjalankan terminal untuk menjalankan aplikasi ketika laptop/komputer dinyalakan
+2. Masuk ke http://192.168.17.31:8080
+
+UNTUK MEMATIKAN KLIK FILE hapus-startup.bat
+
+UNTUK MELIHAT (IP) LINK KLIK FILE get-local-ip.bat

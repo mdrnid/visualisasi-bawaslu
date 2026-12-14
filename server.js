@@ -603,6 +603,11 @@ app.patch('/api/personnel/:id', requireAuth, async (req, res) => {
 
         const r = req.body;
         const patch = buildRecordPayload(r);
+
+        // Jangan timpa photo_local_path dengan URL publik Supabase Storage dari GET /api/data
+        if (r.foto === undefined || (typeof patch.photo_local_path === 'string' && /^https?:\/\//i.test(patch.photo_local_path))) {
+            delete patch.photo_local_path;
+        }
         
         // Hapus field null/undefined agar hanya field yang dikirim yang di-update
         // TAPI tetap izinkan null eksplisit (untuk menghapus nilai)
@@ -1039,8 +1044,8 @@ app.post('/api/save', requireAuth, async (req, res) => {
     }
 });
 
-// 4. POST /api/upload-photo - Upload foto personel ke disk lokal + simpan path ke DB
-// FIX B6: Menerima personnelId (UUID), BUKAN nama. Update tepat 1 baris.
+// 4. POST /api/upload-photo - Upload foto personel ke disk lokal + Supabase Storage + simpan path ke DB
+// FIX B6: Menerima personnelId (UUID), BUKAN nama. Update tepat 1 baris & kembalikan version terbaru.
 app.post('/api/upload-photo', requireAuth, upload.single('photo'), async (req, res) => {
     try {
         if (!isDbConfigured()) {
@@ -1067,37 +1072,99 @@ app.post('/api/upload-photo', requireAuth, upload.single('photo'), async (req, r
         const slug = slugify(nama);
         if (!slug) return res.status(400).json({ ok: false, error: 'Nama tidak valid untuk slug.' });
 
+        const webpBuffer = await sharp(buffer)
+            .resize(400, 400, { fit: 'cover', position: 'top' })
+            .webp({ quality: 80 })
+            .toBuffer();
+
         fs.mkdirSync(PHOTO_DIR, { recursive: true });
         const filename = slug + '.webp';
         const destPath = path.join(PHOTO_DIR, filename);
-
-        await sharp(buffer)
-            .resize(400, 400, { fit: 'cover', position: 'top' })
-            .webp({ quality: 80 })
-            .toFile(destPath);
+        fs.writeFileSync(destPath, webpBuffer);
 
         const relativePath = 'assets/personel/' + filename;
+        let objectPath = null;
+        let publicUrl = null;
+        let newVersion = null;
 
         // FIX B6: Update berdasarkan personnelId (UUID), bukan ilike nama
         if (personnelId && personnelId.match(/^[0-9a-f-]{36}$/i)) {
+            const { data: existing, error: exErr } = await supabaseAdmin
+                .from('personnel')
+                .select('id, photo_object_path')
+                .eq('id', personnelId)
+                .is('deleted_at', null)
+                .maybeSingle();
+
+            if (exErr) {
+                console.error('[server] upload-photo lookup error:', exErr);
+                return res.status(500).json({ ok: false, error: 'Gagal memeriksa data personel: ' + exErr.message });
+            }
+            if (!existing) {
+                return res.status(404).json({ ok: false, error: 'Record tidak ditemukan atau sudah dihapus. Foto tersimpan di disk.' });
+            }
+
+            // Unggah ke Supabase Storage (public-photos) dengan nama unik agar cache otomatis ter-bypass
+            objectPath = `personnel/${personnelId}/profile-${Date.now()}.webp`;
+            const { error: storageErr } = await supabaseAdmin.storage
+                .from('public-photos')
+                .upload(objectPath, webpBuffer, {
+                    contentType: 'image/webp',
+                    upsert: true,
+                });
+
+            if (storageErr) {
+                console.error('[server] upload-photo Supabase Storage error:', storageErr);
+                return res.status(500).json({
+                    ok: false,
+                    error: 'Foto tersimpan di disk lokal, tetapi gagal diunggah ke Supabase Storage: ' + storageErr.message,
+                });
+            }
+
             invalidateCache();
 
             const { data: updated, error: upErr } = await supabaseAdmin
                 .from('personnel')
-                .update({ photo_local_path: relativePath })
+                .update({
+                    photo_local_path: relativePath,
+                    photo_object_path: objectPath,
+                    photo_is_public: true,
+                })
                 .eq('id', personnelId)
                 .is('deleted_at', null)
-                .select('id');
+                .select('id, version');
 
             if (upErr) {
                 console.error('[server] upload-photo DB update error:', upErr);
+                try {
+                    await supabaseAdmin.storage.from('public-photos').remove([objectPath]);
+                } catch {}
                 return res.status(500).json({ ok: false, error: 'Foto tersimpan di disk tapi gagal update DB: ' + upErr.message });
             }
 
             if (!updated || updated.length !== 1) {
                 console.warn(`[server] upload-photo: expected 1 row affected, got ${updated?.length || 0}`);
+                try {
+                    await supabaseAdmin.storage.from('public-photos').remove([objectPath]);
+                } catch {}
                 return res.status(404).json({ ok: false, error: 'Record tidak ditemukan atau sudah dihapus. Foto tersimpan di disk.' });
             }
+
+            newVersion = updated[0].version;
+
+            // Hapus objek foto lama di Supabase Storage (non-fatal jika gagal)
+            if (existing.photo_object_path && existing.photo_object_path !== objectPath) {
+                try {
+                    await supabaseAdmin.storage.from('public-photos').remove([existing.photo_object_path]);
+                } catch (rmErr) {
+                    console.warn('[server] upload-photo: gagal hapus foto lama di storage:', rmErr.message);
+                }
+            }
+
+            const { data: storageData } = supabaseAdmin.storage
+                .from('public-photos')
+                .getPublicUrl(objectPath);
+            publicUrl = storageData?.publicUrl || null;
 
             invalidateCache();
         } else {
@@ -1105,7 +1172,14 @@ app.post('/api/upload-photo', requireAuth, upload.single('photo'), async (req, r
             console.warn('[server] upload-photo: personnelId tidak dikirim, foto disimpan di disk saja tanpa update DB.');
         }
 
-        res.json({ ok: true, path: relativePath, filename });
+        res.json({
+            ok: true,
+            path: relativePath,
+            objectPath,
+            publicUrl,
+            filename,
+            version: newVersion,
+        });
     } catch (err) {
         console.error('[server] upload foto gagal:', err);
         res.status(500).json({ ok: false, error: 'Gagal memproses foto: ' + err.message });

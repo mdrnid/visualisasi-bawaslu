@@ -1061,8 +1061,9 @@ function openModal(id = null) {
                 photoPreview.appendChild(img);
                 
                 // Set src AFTER appending to DOM
-                // Add leading slash if not present
-                const photoPath = rec.foto.startsWith('/') ? rec.foto : '/' + rec.foto;
+                // Jangan tambahkan leading slash untuk URL absolut (https://..., data:...)
+                const isAbsoluteUrl = /^(https?:)?\/\//i.test(rec.foto) || rec.foto.startsWith('data:');
+                const photoPath = isAbsoluteUrl ? rec.foto : (rec.foto.startsWith('/') ? rec.foto : '/' + rec.foto);
                 console.log('[openModal] Loading from path:', photoPath);
                 img.src = photoPath;
             } else {
@@ -1098,27 +1099,33 @@ function closeModal() {
 }
 
 async function handlePhotoUpload(nama, personnelId) {
-    if (!pendingPhotoFile) return ''; // Tidak ada foto baru
+    if (!pendingPhotoFile) return null; // Tidak ada foto baru
     
     const formData = new FormData();
     formData.append('photo', pendingPhotoFile);
     formData.append('nama', nama);
-    // FIX C8+B6: Kirim personnelId agar server update tepat 1 baris
+    // FIX C8+B6: Kirim personnelId agar server update tepat 1 baris + Supabase Storage
     if (personnelId) formData.append('personnelId', personnelId);
     
     try {
         const res = await fetch('/api/upload-photo', { method: 'POST', body: formData });
         const data = await res.json();
-        if (data.ok) {
+        if (res.ok && data.ok) {
             clearPhotoCache();
-            return data.path;
+            return {
+                ok: true,
+                path: data.path,
+                publicUrl: data.publicUrl || null,
+                version: data.version ?? null,
+            };
         }
-        UI.toast('Gagal upload foto: ' + data.error, 'warn');
-        return '';
+        const errMsg = data.error || `HTTP ${res.status}`;
+        UI.toast('Gagal upload foto: ' + errMsg, 'error');
+        return { ok: false, error: errMsg };
     } catch (e) {
         console.error(e);
-        UI.toast('Kesalahan koneksi saat upload foto.', 'warn');
-        return '';
+        UI.toast('Kesalahan koneksi saat upload foto.', 'error');
+        return { ok: false, error: e.message };
     }
 }
 
@@ -1282,7 +1289,7 @@ async function saveData() {
         } else {
             // === UPDATE: PATCH /api/personnel/:id ===
             const personnelId = existingRec.id;
-            const clientVersion = existingRec.version;
+            let clientVersion = existingRec.version;
 
             // Handle rename & upload foto
             let renamedFotoPath = null;
@@ -1291,9 +1298,18 @@ async function saveData() {
             }
 
             // Upload foto jika ada pending
-            const uploadedFotoPath = await handlePhotoUpload(newNama, personnelId);
-            if (uploadedFotoPath) {
-                newData.foto = uploadedFotoPath;
+            const uploadedFoto = await handlePhotoUpload(newNama, personnelId);
+            if (uploadedFoto) {
+                if (!uploadedFoto.ok) {
+                    UI.hideLoadingModal();
+                    UI.showState('hidden');
+                    return;
+                }
+                newData.foto = uploadedFoto.path;
+                // Sinkronkan version terbaru yang sudah dinaikkan oleh POST /api/upload-photo agar PATCH tidak 409
+                if (uploadedFoto.version !== null && uploadedFoto.version !== undefined) {
+                    clientVersion = uploadedFoto.version;
+                }
             } else if (renamedFotoPath) {
                 newData.foto = renamedFotoPath;
             } else {
@@ -1351,16 +1367,9 @@ async function saveData() {
         }
 
         // === Jika baru dibuat, upload foto setelah record ada di DB ===
+        // POST /api/upload-photo sudah mengunggah ke Supabase Storage dan meng-update photo_local_path & photo_object_path di DB
         if (isNew && savedRecord && (pendingPhotoFile || pendingCroppedFile)) {
-            const uploadedFotoPath = await handlePhotoUpload(newNama, savedRecord.id);
-            if (uploadedFotoPath) {
-                // Update foto di DB via PATCH
-                await fetch('/api/personnel/' + savedRecord.id, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ foto: uploadedFotoPath, version: savedRecord.version, nama: newNama })
-                });
-            }
+            await handlePhotoUpload(newNama, savedRecord.id);
         }
 
         // Simpan penghargaan hanya jika user secara eksplisit memodifikasi penghargaan
