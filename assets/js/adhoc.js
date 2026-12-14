@@ -403,6 +403,9 @@ function renderAdhocTable() {
         '<th style="width:54px; text-align:center;">No.</th>' +
         cols
             .map((c) => {
+                if (c.key === '_actions') {
+                    return `<th class="adhoc-col-actions">${esc(c.label)}</th>`;
+                }
                 if (!c.sortable) return `<th>${esc(c.label)}</th>`;
                 const isSorted = adhocState.sortKey === c.key;
                 const arrow = isSorted ? (adhocState.sortDir === 'asc' ? ' ↑' : ' ↓') : '';
@@ -441,7 +444,7 @@ function renderAdhocTable() {
                     }
                     if (c.key === 'name') {
                         const sub = row.nik ? `<div class="muted" style="font-size:11px;">NIK: ${esc(row.nik)}</div>` : '';
-                        return `<td><strong>${esc(row.name || '—')}</strong>${sub}</td>`;
+                        return `<td class="adhoc-col-wrap"><strong>${esc(row.name || '—')}</strong>${sub}</td>`;
                     }
                     if (c.key === 'phone') {
                         const parts = [];
@@ -458,13 +461,16 @@ function renderAdhocTable() {
                         return `<td>${parts.length ? parts.join('') : '<span class="na-cell">—</span>'}</td>`;
                     }
                     if (c.key === '_actions') {
-                        return `<td style="white-space:nowrap;">
-                            <button type="button" class="btn btn--ghost" data-adhoc-edit="${esc(row.id)}" style="padding:4px 9px; font-size:12px;">Edit</button>
-                            <button type="button" class="btn btn--danger" data-adhoc-delete="${esc(row.id)}" style="padding:4px 9px; font-size:12px;">Hapus</button>
+                        return `<td class="adhoc-col-actions">
+                            <div class="adhoc-actions">
+                                <button type="button" class="btn btn--ghost adhoc-action-btn" data-adhoc-edit="${esc(row.id)}">Edit</button>
+                                <button type="button" class="btn btn--danger adhoc-action-btn" data-adhoc-delete="${esc(row.id)}">Hapus</button>
+                            </div>
                         </td>`;
                     }
                     const val = row[c.key];
-                    return `<td>${val ? esc(val) : '<span class="na-cell">—</span>'}</td>`;
+                    const wrapCls = c.key === 'subdistrict' || c.key === 'village' ? ' class="adhoc-col-wrap"' : '';
+                    return `<td${wrapCls}>${val ? esc(val) : '<span class="na-cell">—</span>'}</td>`;
                 });
 
                 return `<tr data-adhoc-id="${esc(row.id)}" tabindex="0" style="cursor:pointer;">

@@ -2545,5 +2545,77 @@ label[for="iFotoFile"]:active {
     font-weight: 700;
 }
 
+/* Tabel Pengawas Adhoc: rapat, mudah dibaca, dan kolom Aksi sticky di kanan agar tidak terpotong */
+#adhocGrid {
+    font-size: 12.5px;
+}
+
+#adhocGrid th,
+#adhocGrid td {
+    padding: 9px 10px;
+}
+
+#adhocGrid .adhoc-col-wrap {
+    white-space: normal;
+    min-width: 110px;
+    max-width: 185px;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+#adhocGrid .wa-chip {
+    padding: 3px 8px;
+    font-size: 11.5px;
+}
+
+#adhocGrid th.adhoc-col-actions,
+#adhocGrid td.adhoc-col-actions {
+    position: sticky;
+    right: 0;
+    z-index: 3;
+    width: 1%;
+    white-space: nowrap;
+    text-align: center;
+    border-left: 1px solid var(--line);
+    box-shadow: -4px 0 8px rgba(15, 23, 42, 0.05);
+}
+
+#adhocGrid th.adhoc-col-actions {
+    z-index: 4;
+    background: var(--brand-dark);
+    color: rgba(255, 255, 255, .95);
+    cursor: default;
+}
+
+#adhocGrid tbody td.adhoc-col-actions {
+    background: var(--surface);
+}
+
+#adhocGrid tbody tr:nth-child(even) td.adhoc-col-actions {
+    background: #f8fafc;
+}
+
+@media (hover: hover) {
+    #adhocGrid tbody tr:hover td.adhoc-col-actions {
+        background: #EFF6FF;
+    }
+}
+
+.adhoc-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+}
+
+.adhoc-action-btn {
+    padding: 5px 10px;
+    min-height: 30px;
+    font-size: 12px;
+    line-height: 1.2;
+    border-radius: 7px;
+}
+
 
 
