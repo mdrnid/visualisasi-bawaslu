@@ -22,8 +22,8 @@ if not exist "%TARGET_BAT%" (
     exit /b 1
 )
 
-REM Buat shortcut .lnk di folder Startup Windows menggunakan PowerShell
-powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%SHORTCUT_FILE%'); $s.TargetPath = '%TARGET_BAT%'; $s.WorkingDirectory = (Resolve-Path '%PROJ_DIR%').Path; $s.Description = 'Autostart Server Bawaslu'; $s.Save()"
+REM Buat shortcut .lnk di folder Startup Windows menggunakan PowerShell (WindowStyle 7 = Minimized)
+powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%SHORTCUT_FILE%'); $s.TargetPath = '%TARGET_BAT%'; $s.WorkingDirectory = (Resolve-Path '%PROJ_DIR%').Path; $s.WindowStyle = 7; $s.Description = 'Autostart Server Bawaslu'; $s.Save()"
 
 if not exist "%SHORTCUT_FILE%" goto failed_install
 
