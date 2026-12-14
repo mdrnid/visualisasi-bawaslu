@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import sharp from 'sharp';
-import { validateRecord, normName, normKabkota } from './assets/js/schema.js';
+import { validateRecord, normName, normKabkota, normPhone } from './assets/js/schema.js';
 import { supabaseAdmin, isDbConfigured } from './lib/db.js';
 import { slugify, stripNameTitles } from './assets/js/text-utils.js';
 import { compressProofBuffer } from './utils/compressor.js';
@@ -1365,6 +1365,359 @@ app.post('/api/upload-proof', requireAuth, upload.single('proof'), async (req, r
         });
     } catch (err) {
         res.status(500).json({ ok: false, error: 'Gagal mengunggah bukti ke Supabase Storage: ' + err.message });
+    }
+});
+
+// ========== ENDPOINT PENGAWAS ADHOC 2024 (PEMILU & PEMILIHAN) ==========
+
+const VALID_ADHOC_ELECTIONS = new Set(['PEMILU_2024', 'PEMILIHAN_2024']);
+const VALID_ADHOC_GROUPS = new Set(['KECAMATAN', 'KELURAHANDESA', 'PANWASCAM', 'PKD', 'PTPS']);
+const VALID_ADHOC_SORTS = new Set(['name', 'district', 'subdistrict', 'village', 'tps_number', 'sheet_group', 'election_type', 'updated_at']);
+
+function sanitizePostgrestSearch(raw) {
+    return String(raw || '').trim().replace(/[,()*%]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function buildAdhocPayload(body) {
+    const clean = (v) => {
+        const s = String(v ?? '').trim();
+        return s === '' ? null : s;
+    };
+    const gender = parseGender(body.gender);
+    const nikDigits = clean(body.nik) ? String(body.nik).replace(/\D/g, '') : null;
+    const rawPhone = clean(body.phone);
+    const phone = rawPhone ? (normPhone(rawPhone, '62') || rawPhone) : null;
+    const rawEmail = clean(body.email);
+
+    return {
+        election_type: String(body.election_type || '').trim().toUpperCase(),
+        sheet_group: String(body.sheet_group || '').trim().toUpperCase(),
+        province: clean(body.province) || 'Sulawesi Selatan',
+        district: body.district ? normKabkota(body.district) : '',
+        subdistrict: clean(body.subdistrict),
+        village: clean(body.village),
+        tps_number: clean(body.tps_number),
+        name: body.name ? normName(body.name) : '',
+        gender,
+        religion: clean(body.religion),
+        nik: nikDigits || null,
+        birth_info: clean(body.birth_info),
+        phone,
+        email: rawEmail ? rawEmail.toLowerCase() : null,
+        address: clean(body.address),
+        election_experience: clean(body.election_experience),
+        org_experience: clean(body.org_experience),
+    };
+}
+
+// 8a. GET /api/adhoc/summary — Ringkasan statistik cepat per Event, Sheet Group, dan Kab/Kota
+app.get('/api/adhoc/summary', requireAuth, async (req, res) => {
+    try {
+        if (!isDbConfigured()) {
+            return res.status(503).json({ ok: false, error: 'Database belum dikonfigurasi.' });
+        }
+        const electionType = String(req.query.election_type || '').trim().toUpperCase() || null;
+        const sheetGroup = String(req.query.sheet_group || '').trim().toUpperCase() || null;
+        const district = String(req.query.district || '').trim() || null;
+
+        const { data, error } = await supabaseAdmin.rpc('get_adhoc_summary', {
+            p_election_type: electionType,
+            p_sheet_group: sheetGroup,
+            p_district: district,
+        });
+
+        if (error) throw error;
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, summary: data });
+    } catch (err) {
+        console.error('[server] GET /api/adhoc/summary error:', err);
+        res.status(500).json({ ok: false, error: 'Gagal membaca ringkasan Adhoc: ' + err.message });
+    }
+});
+
+// 8b. GET /api/adhoc — Daftar Pengawas Adhoc dengan server-side pagination & filter
+app.get('/api/adhoc', requireAuth, async (req, res) => {
+    try {
+        if (!isDbConfigured()) {
+            return res.status(503).json({ ok: false, error: 'Database belum dikonfigurasi.' });
+        }
+
+        const electionType = String(req.query.election_type || '').trim().toUpperCase();
+        const sheetGroup = String(req.query.sheet_group || '').trim().toUpperCase();
+        const district = String(req.query.district || '').trim();
+        const subdistrict = String(req.query.subdistrict || '').trim();
+        const q = sanitizePostgrestSearch(req.query.q);
+        const page = Math.max(0, Number.parseInt(req.query.page || '0', 10) || 0);
+        const pageSize = Math.min(200, Math.max(10, Number.parseInt(req.query.pageSize || '50', 10) || 50));
+        const sortKey = VALID_ADHOC_SORTS.has(req.query.sortKey) ? req.query.sortKey : 'district';
+        const sortAsc = String(req.query.sortDir || 'asc').toLowerCase() !== 'desc';
+
+        let query = supabaseAdmin
+            .from('adhoc_personnel')
+            .select('*', { count: 'exact' })
+            .is('deleted_at', null);
+
+        if (electionType && VALID_ADHOC_ELECTIONS.has(electionType)) {
+            query = query.eq('election_type', electionType);
+        }
+        if (sheetGroup && VALID_ADHOC_GROUPS.has(sheetGroup)) {
+            query = query.eq('sheet_group', sheetGroup);
+        }
+        if (district) {
+            query = query.eq('district', district);
+        }
+        if (subdistrict) {
+            query = query.eq('subdistrict', subdistrict);
+        }
+        if (q) {
+            const pattern = `*${q}*`;
+            query = query.or(
+                `name.ilike.${pattern},district.ilike.${pattern},village.ilike.${pattern},subdistrict.ilike.${pattern},tps_number.ilike.${pattern},nik.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern}`
+            );
+        }
+
+        const from = page * pageSize;
+        const to = from + pageSize - 1;
+
+        query = query
+            .order(sortKey, { ascending: sortAsc, nullsFirst: false })
+            .order('name', { ascending: true })
+            .range(from, to);
+
+        const { data, count, error } = await query;
+        if (error) throw error;
+
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+            ok: true,
+            items: data || [],
+            total: count ?? 0,
+            page,
+            pageSize,
+        });
+    } catch (err) {
+        console.error('[server] GET /api/adhoc error:', err);
+        res.status(500).json({ ok: false, error: 'Gagal membaca data Adhoc: ' + err.message });
+    }
+});
+
+// 8c. GET /api/adhoc/export — Ambil data terfilter untuk ekspor Excel (paginated internal 1000/batch)
+app.get('/api/adhoc/export', requireAuth, async (req, res) => {
+    try {
+        if (!isDbConfigured()) {
+            return res.status(503).json({ ok: false, error: 'Database belum dikonfigurasi.' });
+        }
+
+        const electionType = String(req.query.election_type || '').trim().toUpperCase();
+        const sheetGroup = String(req.query.sheet_group || '').trim().toUpperCase();
+        const district = String(req.query.district || '').trim();
+        const subdistrict = String(req.query.subdistrict || '').trim();
+        const q = sanitizePostgrestSearch(req.query.q);
+
+        const batchSize = 1000;
+        const maxRows = 20000;
+        let offset = 0;
+        const allItems = [];
+
+        while (offset < maxRows) {
+            let query = supabaseAdmin
+                .from('adhoc_personnel')
+                .select('*')
+                .is('deleted_at', null);
+
+            if (electionType && VALID_ADHOC_ELECTIONS.has(electionType)) query = query.eq('election_type', electionType);
+            if (sheetGroup && VALID_ADHOC_GROUPS.has(sheetGroup)) query = query.eq('sheet_group', sheetGroup);
+            if (district) query = query.eq('district', district);
+            if (subdistrict) query = query.eq('subdistrict', subdistrict);
+            if (q) {
+                const pattern = `*${q}*`;
+                query = query.or(
+                    `name.ilike.${pattern},district.ilike.${pattern},village.ilike.${pattern},subdistrict.ilike.${pattern},tps_number.ilike.${pattern},nik.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern}`
+                );
+            }
+
+            const { data, error } = await query
+                .order('election_type', { ascending: true })
+                .order('sheet_group', { ascending: true })
+                .order('district', { ascending: true })
+                .order('subdistrict', { ascending: true })
+                .order('name', { ascending: true })
+                .range(offset, offset + batchSize - 1);
+
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+            allItems.push(...data);
+            if (data.length < batchSize) break;
+            offset += batchSize;
+        }
+
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, items: allItems, total: allItems.length });
+    } catch (err) {
+        console.error('[server] GET /api/adhoc/export error:', err);
+        res.status(500).json({ ok: false, error: 'Gagal mengekspor data Adhoc: ' + err.message });
+    }
+});
+
+// 8d. POST /api/adhoc — Tambah 1 data Pengawas Adhoc
+app.post('/api/adhoc', requireAuth, async (req, res) => {
+    const startMs = Date.now();
+    try {
+        if (!isDbConfigured()) {
+            return res.status(503).json({ ok: false, error: 'Database belum dikonfigurasi.' });
+        }
+
+        const payload = buildAdhocPayload(req.body || {});
+        if (!VALID_ADHOC_ELECTIONS.has(payload.election_type)) {
+            return res.status(400).json({ ok: false, error: 'Jenis Event wajib PEMILU_2024 atau PEMILIHAN_2024.' });
+        }
+        if (!VALID_ADHOC_GROUPS.has(payload.sheet_group)) {
+            return res.status(400).json({ ok: false, error: 'Kelompok Sheet tidak valid.' });
+        }
+        if (!payload.district) {
+            return res.status(400).json({ ok: false, error: 'Kabupaten/Kota wajib diisi.' });
+        }
+        if (!payload.name) {
+            return res.status(400).json({ ok: false, error: 'Nama wajib diisi.' });
+        }
+
+        const { data: inserted, error } = await supabaseAdmin
+            .from('adhoc_personnel')
+            .insert({ ...payload, is_published: true })
+            .select()
+            .single();
+
+        if (error) {
+            return res.status(500).json({ ok: false, error: 'Gagal menambah data Adhoc: ' + error.message });
+        }
+
+        logMutation('ADHOC_INSERT', {
+            personnelId: inserted.id,
+            personnelName: inserted.name,
+            changedFields: [inserted.election_type, inserted.sheet_group],
+            rowsAffected: 1,
+            versionAfter: inserted.version,
+            durationMs: Date.now() - startMs,
+        });
+
+        res.status(201).json({ ok: true, record: inserted });
+    } catch (err) {
+        console.error('[server] POST /api/adhoc error:', err);
+        res.status(500).json({ ok: false, error: 'Gagal menambah data Adhoc: ' + err.message });
+    }
+});
+
+// 8e. PATCH /api/adhoc/:id — Edit 1 data Pengawas Adhoc (optimistic concurrency)
+app.patch('/api/adhoc/:id', requireAuth, async (req, res) => {
+    const startMs = Date.now();
+    try {
+        if (!isDbConfigured()) {
+            return res.status(503).json({ ok: false, error: 'Database belum dikonfigurasi.' });
+        }
+
+        const { id } = req.params;
+        const clientVersion = Number(req.body?.version);
+        if (!id || !id.match(/^[0-9a-f-]{36}$/i)) {
+            return res.status(400).json({ ok: false, code: 'INVALID_ID', error: 'ID harus berupa UUID valid.' });
+        }
+        if (!clientVersion && clientVersion !== 0) {
+            return res.status(400).json({ ok: false, code: 'MISSING_VERSION', error: 'Field version wajib dikirim.' });
+        }
+
+        const payload = buildAdhocPayload(req.body || {});
+        if (!VALID_ADHOC_ELECTIONS.has(payload.election_type)) {
+            return res.status(400).json({ ok: false, error: 'Jenis Event tidak valid.' });
+        }
+        if (!VALID_ADHOC_GROUPS.has(payload.sheet_group)) {
+            return res.status(400).json({ ok: false, error: 'Kelompok Sheet tidak valid.' });
+        }
+        if (!payload.district || !payload.name) {
+            return res.status(400).json({ ok: false, error: 'Kabupaten/Kota dan Nama wajib diisi.' });
+        }
+
+        const { data, error } = await supabaseAdmin
+            .from('adhoc_personnel')
+            .update(payload)
+            .eq('id', id)
+            .eq('version', clientVersion)
+            .is('deleted_at', null)
+            .select();
+
+        if (error) {
+            return res.status(500).json({ ok: false, error: error.message });
+        }
+
+        if (!data || data.length === 0) {
+            const { data: current } = await supabaseAdmin
+                .from('adhoc_personnel')
+                .select('id, version, deleted_at')
+                .eq('id', id)
+                .maybeSingle();
+
+            if (!current) return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Data Adhoc tidak ditemukan.' });
+            if (current.deleted_at) return res.status(410).json({ ok: false, code: 'DELETED', error: 'Data Adhoc sudah dihapus.' });
+            return res.status(409).json({
+                ok: false,
+                code: 'VERSION_CONFLICT',
+                error: 'Data Adhoc sudah diubah pengguna lain. Muat ulang dan coba lagi.',
+                current,
+            });
+        }
+
+        const updated = data[0];
+        logMutation('ADHOC_UPDATE', {
+            personnelId: updated.id,
+            personnelName: updated.name,
+            rowsAffected: data.length,
+            versionBefore: clientVersion,
+            versionAfter: updated.version,
+            durationMs: Date.now() - startMs,
+        });
+
+        res.json({ ok: true, record: updated });
+    } catch (err) {
+        console.error('[server] PATCH /api/adhoc error:', err);
+        res.status(500).json({ ok: false, error: 'Gagal mengubah data Adhoc: ' + err.message });
+    }
+});
+
+// 8f. DELETE /api/adhoc/:id — Hapus permanen 1 data Pengawas Adhoc
+app.delete('/api/adhoc/:id', requireAuth, async (req, res) => {
+    const startMs = Date.now();
+    try {
+        if (!isDbConfigured()) {
+            return res.status(503).json({ ok: false, error: 'Database belum dikonfigurasi.' });
+        }
+
+        const { id } = req.params;
+        const clientVersion = Number(req.query?.version || req.body?.version);
+        if (!id || !id.match(/^[0-9a-f-]{36}$/i)) {
+            return res.status(400).json({ ok: false, code: 'INVALID_ID', error: 'ID harus berupa UUID valid.' });
+        }
+
+        let query = supabaseAdmin.from('adhoc_personnel').delete().eq('id', id);
+        if (clientVersion) query = query.eq('version', clientVersion);
+
+        const { data, error } = await query.select('id, name, version');
+        if (error) {
+            return res.status(500).json({ ok: false, error: error.message });
+        }
+        if (!data || data.length === 0) {
+            return res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Data Adhoc tidak ditemukan atau versi berubah.' });
+        }
+
+        logMutation('ADHOC_DELETE', {
+            personnelId: id,
+            personnelName: data[0].name,
+            rowsAffected: data.length,
+            versionBefore: clientVersion || data[0].version,
+            durationMs: Date.now() - startMs,
+        });
+
+        res.json({ ok: true, deleted: true, id, name: data[0].name });
+    } catch (err) {
+        console.error('[server] DELETE /api/adhoc error:', err);
+        res.status(500).json({ ok: false, error: 'Gagal menghapus data Adhoc: ' + err.message });
     }
 });
 

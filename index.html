@@ -53,6 +53,7 @@
     <button class="tab" role="tab" id="tab-directory" aria-controls="view-directory" aria-selected="false" data-view="directory">Direktori</button>
     <button class="tab" role="tab" id="tab-table" aria-controls="view-table" aria-selected="false" data-view="table">Tabel Data</button>
     <button class="tab" role="tab" id="tab-quality" aria-controls="view-quality" aria-selected="false" data-view="quality">Kualitas Data <span class="badge" id="qualityBadge" hidden>0</span></button>
+    <button class="tab" role="tab" id="tab-adhoc" aria-controls="view-adhoc" aria-selected="false" data-view="adhoc">Pengawas Adhoc <span class="badge" id="adhocBadge" hidden>0</span></button>
   </nav>
 </header>
 
@@ -196,6 +197,139 @@
   <section class="view" id="view-quality" role="tabpanel" aria-labelledby="tab-quality" data-view="quality" hidden>
     <div class="panel pad" id="qualitySummary"></div>
     <div class="panel"><div class="tbl-scroll"><table id="issueTable"><thead></thead><tbody></tbody></table></div></div>
+  </section>
+
+  <!-- ============ PENGAWAS ADHOC 2024 (PEMILU & PEMILIHAN) ============ -->
+  <section class="view" id="view-adhoc" role="tabpanel" aria-labelledby="tab-adhoc" data-view="adhoc" hidden>
+    <div class="adhoc-top-head">
+      <div>
+        <h2 style="margin: 0; font-size: 20px; color: var(--brand-dark);">Data Pengawas Adhoc 2024</h2>
+        <p class="muted" style="margin: 4px 0 0; font-size: 13px;">Dikelompokkan berdasarkan sumber berkas &amp; sheet asli: <strong>Pemilu 2024</strong> (2 sheet) dan <strong>Pemilihan 2024</strong> (3 sheet).</p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="btn btn--ghost" id="btnAdhocAll" type="button">Semua Adhoc <span class="adhoc-count-chip" id="adhocCountAll">0</span></button>
+        <button class="btn btn--ghost" id="btnAdhocExport" type="button">Ekspor Excel Adhoc</button>
+        <button class="btn btn--primary" id="btnAdhocAdd" type="button">+ Tambah Adhoc</button>
+      </div>
+    </div>
+
+    <!-- Pemilih Kelompok Berkas & Sheet -->
+    <div class="adhoc-groups-grid">
+      <!-- Grup 1: PEMILU 2024 (2 Sheet) -->
+      <article class="panel adhoc-event-card" data-event-card="PEMILU_2024">
+        <div class="adhoc-event-card__head">
+          <div>
+            <span class="adhoc-badge adhoc-badge--pemilu">PEMILU 2024</span>
+            <h3>Rekap Pengawas Adhoc Pemilu 2024</h3>
+            <p class="muted">2 Kelompok Sheet · Cakupan 24 Kab/Kota (Kecamatan) &amp; 23 Kab/Kota (Kelurahan/Desa)</p>
+          </div>
+          <button type="button" class="adhoc-event-total" data-adhoc-select="PEMILU_2024|" title="Tampilkan semua data Pemilu 2024">
+            <strong id="adhocCountPemilu">0</strong>
+            <span>Total Pemilu</span>
+          </button>
+        </div>
+        <div class="adhoc-sheet-pills">
+          <button type="button" class="adhoc-pill" data-adhoc-select="PEMILU_2024|KECAMATAN">
+            <span class="adhoc-pill__title">Sheet: Kecamatan</span>
+            <span class="adhoc-pill__count" id="adhocCountPemiluKec">0</span>
+          </button>
+          <button type="button" class="adhoc-pill" data-adhoc-select="PEMILU_2024|KELURAHANDESA">
+            <span class="adhoc-pill__title">Sheet: Kelurahan / Desa</span>
+            <span class="adhoc-pill__count" id="adhocCountPemiluDesa">0</span>
+          </button>
+        </div>
+      </article>
+
+      <!-- Grup 2: PEMILIHAN 2024 (3 Sheet) -->
+      <article class="panel adhoc-event-card" data-event-card="PEMILIHAN_2024">
+        <div class="adhoc-event-card__head">
+          <div>
+            <span class="adhoc-badge adhoc-badge--pemilihan">PEMILIHAN 2024</span>
+            <h3>Rekap Pengawas Adhoc Pemilihan 2024</h3>
+            <p class="muted">3 Kelompok Sheet · Panwascam, PKD, dan PTPS Pemilihan Kepala Daerah Serentak</p>
+          </div>
+          <button type="button" class="adhoc-event-total" data-adhoc-select="PEMILIHAN_2024|" title="Tampilkan semua data Pemilihan 2024">
+            <strong id="adhocCountPemilihan">0</strong>
+            <span>Total Pemilihan</span>
+          </button>
+        </div>
+        <div class="adhoc-sheet-pills">
+          <button type="button" class="adhoc-pill" data-adhoc-select="PEMILIHAN_2024|PANWASCAM">
+            <span class="adhoc-pill__title">Sheet: PANWASCAM</span>
+            <span class="adhoc-pill__count" id="adhocCountPemilihanPanwas">0</span>
+          </button>
+          <button type="button" class="adhoc-pill" data-adhoc-select="PEMILIHAN_2024|PKD">
+            <span class="adhoc-pill__title">Sheet: PKD</span>
+            <span class="adhoc-pill__count" id="adhocCountPemilihanPkd">0</span>
+          </button>
+          <button type="button" class="adhoc-pill" data-adhoc-select="PEMILIHAN_2024|PTPS">
+            <span class="adhoc-pill__title">Sheet: PTPS</span>
+            <span class="adhoc-pill__count" id="adhocCountPemilihanPtps">0</span>
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <!-- Grafik Ringkasan Adhoc -->
+    <div class="adhoc-charts-grid">
+      <article class="panel chart">
+        <header class="panel__head">
+          <h2 id="adhocChartDistrictTitle">Sebaran Pengawas Adhoc per Kabupaten / Kota</h2>
+          <span class="hint" id="adhocHintDistrict"></span>
+        </header>
+        <div class="canvas-wrap canvas-wrap--tall"><canvas id="chAdhocDistrict" aria-label="Grafik sebaran pengawas adhoc per kab/kota"></canvas></div>
+      </article>
+      <article class="panel chart">
+        <header class="panel__head">
+          <h2 id="adhocChartGroupTitle">Proporsi Kelompok Sheet</h2>
+          <span class="hint" id="adhocHintGroup"></span>
+        </header>
+        <div class="canvas-wrap canvas-wrap--tall"><canvas id="chAdhocGroup" aria-label="Grafik proporsi kelompok sheet pengawas adhoc"></canvas></div>
+      </article>
+    </div>
+
+    <!-- Filter Bar Khusus Adhoc -->
+    <section class="panel filterbar" id="adhocFilterBar" style="margin-top: 16px;">
+      <div class="field field--grow">
+        <label for="adhocSearch">Pencarian Adhoc</label>
+        <input type="search" id="adhocSearch" placeholder="Cari nama, desa/kelurahan, kecamatan, TPS, NIK, HP, email…" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="adhocDistrict">Kabupaten / Kota</label>
+        <select id="adhocDistrict"><option value="">Semua Kab/Kota</option></select>
+      </div>
+      <div class="field">
+        <label for="adhocSubdistrict">Kecamatan</label>
+        <select id="adhocSubdistrict" disabled><option value="">Semua Kecamatan</option></select>
+      </div>
+      <div class="field field--auto">
+        <label>&nbsp;</label>
+        <button class="btn btn--ghost" id="btnAdhocReset" type="button">Reset Filter</button>
+      </div>
+    </section>
+
+    <!-- Tabel Data Adhoc (Server-Side Pagination) -->
+    <div class="panel" style="margin-top: 16px;">
+      <div class="panel__head">
+        <h2 id="adhocTableTitle">Daftar Pengawas Adhoc <span class="muted" id="adhocTableCount">(0 baris)</span></h2>
+        <span class="hint" id="adhocActiveGroupLabel">Semua Event &amp; Sheet</span>
+      </div>
+      <div class="tbl-scroll">
+        <table id="adhocGrid">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span class="muted" id="adhocPagerInfo"></span>
+        <div class="pager__ctrl">
+          <label for="adhocPageSize" class="sr-only">Baris per halaman</label>
+          <select id="adhocPageSize"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option></select>
+          <button class="btn btn--ghost" id="adhocPrevPage" type="button">Sebelumnya</button>
+          <button class="btn btn--ghost" id="adhocNextPage" type="button">Berikutnya</button>
+        </div>
+      </div>
+    </div>
   </section>
 
 
@@ -348,21 +482,160 @@
   </aside>
 </div>
 
-<!-- Modal Crop Foto -->
-<div class="drawer" id="modalCrop" hidden>
-  <div class="drawer__scrim" data-close-crop></div>
-  <aside class="drawer__panel" role="dialog" aria-modal="true" style="width: 90%; max-width: 600px; right: 0; left: auto; transform: none; height: 100vh; overflow-y: auto;">
+<!-- Modal Form Pengawas Adhoc -->
+<div class="drawer" id="modalAdhocForm" hidden>
+  <div class="drawer__scrim" data-close-adhoc-modal></div>
+  <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="adhocModalTitle" style="width: 100%; max-width: 540px; right: 0; left: auto; transform: none; height: 100vh; overflow-y: auto;">
     <header class="drawer__head">
-      <h2>Crop Foto</h2>
+      <h2 id="adhocModalTitle">Tambah Pengawas Adhoc</h2>
+      <button class="btn btn--icon" data-close-adhoc-modal aria-label="Tutup">×</button>
+    </header>
+    <div class="drawer__body" style="padding: 20px; padding-bottom: 0;">
+      <form id="adhocForm" style="display: flex; flex-direction: column; gap: 12px;">
+        <input type="hidden" id="aId" />
+        <input type="hidden" id="aVersion" />
+
+        <h3 style="font-size: 13px; margin: 0; color: var(--brand); border-bottom: 1px solid var(--line); padding-bottom: 4px;">Kelompok Data (File &amp; Sheet)</h3>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="field">
+            <label for="aElection">Event / File *</label>
+            <select id="aElection" required>
+              <option value="PEMILU_2024">Pemilu 2024</option>
+              <option value="PEMILIHAN_2024">Pemilihan 2024</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="aSheetGroup">Kelompok Sheet *</label>
+            <select id="aSheetGroup" required></select>
+          </div>
+        </div>
+
+        <h3 style="font-size: 13px; margin: 6px 0 0; color: var(--brand); border-bottom: 1px solid var(--line); padding-bottom: 4px;">Wilayah Tugas</h3>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="field">
+            <label for="aDistrict">Kabupaten / Kota *</label>
+            <select id="aDistrict" required>
+              <option value="">Pilih Kab/Kota</option>
+              <option value="Bantaeng">Bantaeng</option>
+              <option value="Barru">Barru</option>
+              <option value="Bone">Bone</option>
+              <option value="Bulukumba">Bulukumba</option>
+              <option value="Enrekang">Enrekang</option>
+              <option value="Gowa">Gowa</option>
+              <option value="Jeneponto">Jeneponto</option>
+              <option value="Kota Makassar">Kota Makassar</option>
+              <option value="Kota Palopo">Kota Palopo</option>
+              <option value="Kota Parepare">Kota Parepare</option>
+              <option value="Luwu">Luwu</option>
+              <option value="Luwu Timur">Luwu Timur</option>
+              <option value="Luwu Utara">Luwu Utara</option>
+              <option value="Maros">Maros</option>
+              <option value="Pangkep">Pangkep</option>
+              <option value="Pinrang">Pinrang</option>
+              <option value="Selayar">Selayar</option>
+              <option value="Sidrap">Sidrap</option>
+              <option value="Sinjai">Sinjai</option>
+              <option value="Soppeng">Soppeng</option>
+              <option value="Takalar">Takalar</option>
+              <option value="Tana Toraja">Tana Toraja</option>
+              <option value="Toraja Utara">Toraja Utara</option>
+              <option value="Wajo">Wajo</option>
+            </select>
+          </div>
+          <div class="field"><label for="aSubdistrict">Kecamatan</label><input type="text" id="aSubdistrict" /></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 12px;">
+          <div class="field"><label for="aVillage">Desa / Kelurahan</label><input type="text" id="aVillage" /></div>
+          <div class="field"><label for="aTps">No. TPS</label><input type="text" id="aTps" placeholder="Mis. 001" /></div>
+        </div>
+
+        <h3 style="font-size: 13px; margin: 6px 0 0; color: var(--brand); border-bottom: 1px solid var(--line); padding-bottom: 4px;">Identitas &amp; Kontak (Internal)</h3>
+        <div class="field"><label for="aName">Nama Lengkap *</label><input type="text" id="aName" required /></div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="field">
+            <label for="aGender">Jenis Kelamin</label>
+            <select id="aGender">
+              <option value="">Tidak tercatat</option>
+              <option value="L">Laki-laki</option>
+              <option value="P">Perempuan</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="aReligion">Agama</label>
+            <select id="aReligion">
+              <option value="">Tidak tercatat</option>
+              <option value="Islam">Islam</option>
+              <option value="Kristen">Kristen</option>
+              <option value="Katolik">Katolik</option>
+              <option value="Hindu">Hindu</option>
+              <option value="Buddha">Buddha</option>
+              <option value="Konghucu">Konghucu</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="field"><label for="aNik">NIK (PII - Internal)</label><input type="text" id="aNik" placeholder="16 digit" /></div>
+          <div class="field"><label for="aBirth">Tempat / Tgl Lahir (Internal)</label><input type="text" id="aBirth" /></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="field"><label for="aPhone">No. HP / Telepon (Internal)</label><input type="tel" id="aPhone" /></div>
+          <div class="field"><label for="aEmail">Email (Internal)</label><input type="email" id="aEmail" /></div>
+        </div>
+        <div class="field"><label for="aAddress">Alamat Rumah (Internal)</label><input type="text" id="aAddress" /></div>
+        <div class="field"><label for="aExpPemilu">Pengalaman Kepemiluan</label><textarea id="aExpPemilu" rows="2" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;"></textarea></div>
+        <div class="field"><label for="aExpOrg">Pengalaman Organisasi</label><textarea id="aExpOrg" rows="2" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;"></textarea></div>
+
+        <div style="margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; background: white; padding-bottom: 20px; z-index: 10;">
+          <button type="button" class="btn btn--ghost" data-close-adhoc-modal>Batal</button>
+          <button type="submit" class="btn btn--primary">Simpan Data Adhoc</button>
+        </div>
+      </form>
+    </div>
+  </aside>
+</div>
+
+<!-- Modal Crop Foto -->
+<div class="drawer crop-modal" id="modalCrop" hidden>
+  <div class="drawer__scrim" data-close-crop></div>
+  <aside class="drawer__panel" role="dialog" aria-modal="true" style="width: 92%; max-width: 640px; right: 0; left: auto; transform: none; height: 100vh; overflow-y: auto;">
+    <header class="drawer__head">
+      <h2>Crop &amp; Sesuaikan Foto</h2>
       <button class="btn btn--icon" data-close-crop aria-label="Tutup">×</button>
     </header>
     <div class="drawer__body" style="padding: 20px;">
-      <div style="max-width: 100%; max-height: 60vh; overflow: hidden; background: #000; display: flex; align-items: center; justify-content: center;">
-        <img id="cropImage" style="max-width: 100%; display: block;" />
+      <div class="crop-stage">
+        <img id="cropImage" alt="Preview crop foto" />
       </div>
-      <div style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px;">
+      <div class="crop-toolbar" role="toolbar" aria-label="Kontrol editor foto">
+        <div class="crop-toolbar__group" aria-label="Zoom">
+          <button type="button" class="btn btn--ghost crop-btn" id="btnCropZoomOut" title="Perkecil (Zoom Out)" aria-label="Perkecil foto">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+            <span>Zoom Out</span>
+          </button>
+          <span class="crop-zoom-badge" id="cropZoomLabel" aria-live="polite">100%</span>
+          <button type="button" class="btn btn--ghost crop-btn" id="btnCropZoomIn" title="Perbesar (Zoom In)" aria-label="Perbesar foto">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+            <span>Zoom In</span>
+          </button>
+        </div>
+        <div class="crop-toolbar__group" aria-label="Rotasi">
+          <button type="button" class="btn btn--ghost crop-btn" id="btnCropRotateLeft" title="Putar Kiri 90°" aria-label="Putar kiri 90 derajat">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>-90°</span>
+          </button>
+          <button type="button" class="btn btn--ghost crop-btn" id="btnCropRotateRight" title="Putar Kanan 90°" aria-label="Putar kanan 90 derajat">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span>+90°</span>
+          </button>
+          <button type="button" class="btn btn--ghost crop-btn" id="btnCropReset" title="Reset posisi, zoom, dan rotasi" aria-label="Reset editor foto">
+            <span>Reset</span>
+          </button>
+        </div>
+      </div>
+      <p class="crop-hint">Geser foto untuk mengatur posisi. Gunakan Zoom In/Out, Putar ±90°, atau scroll mouse untuk menyesuaikan bingkai.</p>
+      <div style="margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px;">
         <button type="button" class="btn btn--ghost" data-close-crop>Batal</button>
-        <button type="button" class="btn btn--primary" id="btnCropConfirm">Crop & Gunakan</button>
+        <button type="button" class="btn btn--primary" id="btnCropConfirm">Crop &amp; Gunakan</button>
       </div>
     </div>
   </aside>

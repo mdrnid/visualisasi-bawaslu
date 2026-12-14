@@ -9,6 +9,7 @@ import { esc } from './text-utils.js';
 import { avatarMarkup, hydrateAvatars, clearPhotoCache } from './photos.js';
 import { attachAwards, clearAwardsCache, loadAwards, nameKey, regionKey, awardCategory } from './awards.js';
 import { loadCropper } from './cropper-loader.js';
+import { initAdhoc, loadAdhocView, exportAdhocExcel } from './adhoc.js';
 
 const { $, $$ } = UI;
 
@@ -21,7 +22,7 @@ const FACETS = [
     { id: 'fAgama', key: 'agama', all: 'Semua Agama' },
 ];
 
-const VALID_VIEWS = new Set(['overview', 'directory', 'table', 'quality']);
+const VALID_VIEWS = new Set(['overview', 'directory', 'table', 'quality', 'adhoc']);
 
 const state = {
     all: [],
@@ -592,7 +593,7 @@ function updateFilterVisibility() {
     if (!filterBar) return;
 
     const isKabupatenPage = state.view === 'directory' && (Boolean(state.dir.kabkota) || Boolean(state.dir.personId));
-    filterBar.hidden = isKabupatenPage;
+    filterBar.hidden = isKabupatenPage || state.view === 'adhoc';
 }
 
 function clampTablePage(total) {
@@ -708,7 +709,7 @@ async function render({ syncUrl = true } = {}) {
         
         // Chart di-render secara async dan progresif
         renderCharts(rows);
-    } else {
+    } else if (state.view !== 'adhoc') {
         C.destroyAll();
     }
 
@@ -724,12 +725,18 @@ async function render({ syncUrl = true } = {}) {
         });
     } else if (state.view === 'quality') {
         UI.renderQuality(state.issues, state.meta);
+    } else if (state.view === 'adhoc') {
+        loadAdhocView();
     }
 
-    // Update tab visual status
+    // Update tab & panel visual status (termasuk saat popstate)
     $$('.tab').forEach((t) => {
         const isCurrent = t.dataset.view === state.view;
+        t.classList.toggle('is-active', isCurrent);
         t.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+    });
+    $$('.view').forEach((s) => {
+        s.hidden = s.dataset.view !== state.view;
     });
 
     updateFilterVisibility();
@@ -739,6 +746,9 @@ async function render({ syncUrl = true } = {}) {
 
 function switchView(view) {
     if (!VALID_VIEWS.has(view)) view = 'overview';
+    if (state.view !== view) {
+        C.destroyAll();
+    }
     state.view = view;
     $$('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.view === view));
     $$('.view').forEach((s) => {
@@ -827,6 +837,7 @@ let currentAwardsList = [];
 let pendingPhotoFile = null;
 let pendingCroppedFile = null;
 let cropperInstance = null;
+let cropBaseRatio = 1;
 let currentPersonId = null;
 let currentPersonName = '';
 let awardsModified = false;
@@ -1513,8 +1524,14 @@ function bindEvents() {
         UI.toast('Filter dikosongkan.');
     });
 
-    $('#btnExport').addEventListener('click', () => exportExcel(selectRecords()));
-    $('#btnRefresh').addEventListener('click', () => reload({ force: true }));
+    $('#btnExport').addEventListener('click', () => {
+        if (state.view === 'adhoc') exportAdhocExcel();
+        else exportExcel(selectRecords());
+    });
+    $('#btnRefresh').addEventListener('click', () => {
+        if (state.view === 'adhoc') loadAdhocView({ force: true });
+        else reload({ force: true });
+    });
 
     $('#grid thead').addEventListener('click', (e) => {
         const th = e.target.closest('th');
@@ -1698,6 +1715,13 @@ function bindEvents() {
         }, 100);
     });
 
+    function updateCropZoomLabel(ratio) {
+        const label = $('#cropZoomLabel');
+        if (!label) return;
+        const pct = cropBaseRatio > 0 ? Math.round((ratio / cropBaseRatio) * 100) : 100;
+        label.textContent = pct + '%';
+    }
+
     // Event handler untuk file input foto
     $('#iFotoFile')?.addEventListener('change', async (e) => {
         const file = e.target.files[0];
@@ -1721,7 +1745,7 @@ function bindEvents() {
         UI.showState('loading', 'Memuat editor foto...');
         
         try {
-            // Load Cropper.js library lazily
+            // Load Cropper.js library lazily (CSS + JS)
             const Cropper = await loadCropper();
             
             // Open crop modal
@@ -1733,30 +1757,64 @@ function bindEvents() {
             }
             
             const reader = new FileReader();
-            reader.onload = (e) => {
-                cropImage.src = e.target.result;
-                modalCrop.hidden = false;
-                UI.showState('hidden');
-                
+            reader.onload = (ev) => {
                 // Destroy existing cropper if any
                 if (cropperInstance) {
                     cropperInstance.destroy();
+                    cropperInstance = null;
                 }
-                
-                // Initialize Cropper.js
-                cropperInstance = new Cropper(cropImage, {
-                    aspectRatio: 1, // Square crop
-                    viewMode: 2,
-                    dragMode: 'move',
-                    autoCropArea: 1,
-                    restore: false,
-                    guides: true,
-                    center: true,
-                    highlight: false,
-                    cropBoxMovable: true,
-                    cropBoxResizable: true,
-                    toggleDragModeOnDblclick: false,
-                });
+
+                cropBaseRatio = 1;
+                updateCropZoomLabel(1);
+
+                const initCropper = () => {
+                    cropImage.onload = null;
+                    if (cropperInstance) {
+                        cropperInstance.destroy();
+                    }
+                    cropperInstance = new Cropper(cropImage, {
+                        aspectRatio: 1, // Square crop
+                        viewMode: 0, // Bebas zoom out & rotate untuk penyesuaian bingkai
+                        dragMode: 'move',
+                        autoCropArea: 0.9,
+                        restore: false,
+                        guides: true,
+                        center: true,
+                        highlight: false,
+                        background: true,
+                        responsive: true,
+                        zoomable: true,
+                        zoomOnWheel: true,
+                        wheelZoomRatio: 0.1,
+                        rotatable: true,
+                        scalable: true,
+                        cropBoxMovable: true,
+                        cropBoxResizable: true,
+                        toggleDragModeOnDblclick: false,
+                        ready() {
+                            const imgData = cropperInstance.getImageData();
+                            cropBaseRatio = imgData.naturalWidth > 0 ? imgData.width / imgData.naturalWidth : 1;
+                            updateCropZoomLabel(cropBaseRatio);
+                        },
+                        zoom(zoomEv) {
+                            const minRatio = cropBaseRatio * 0.25;
+                            const maxRatio = cropBaseRatio * 5;
+                            if (zoomEv.detail.ratio < minRatio || zoomEv.detail.ratio > maxRatio) {
+                                zoomEv.preventDefault();
+                                return;
+                            }
+                            updateCropZoomLabel(zoomEv.detail.ratio);
+                        },
+                    });
+                };
+
+                modalCrop.hidden = false;
+                UI.showState('hidden');
+                cropImage.onload = initCropper;
+                cropImage.src = ev.target.result;
+                if (cropImage.complete && cropImage.naturalWidth > 0) {
+                    initCropper();
+                }
             };
             reader.readAsDataURL(file);
         } catch (err) {
@@ -1767,6 +1825,33 @@ function bindEvents() {
         }
     });
 
+    // Kontrol toolbar crop: Zoom Out, Zoom In, Rotate -90°, Rotate +90°, Reset
+    $('#btnCropZoomOut')?.addEventListener('click', () => {
+        if (!cropperInstance) return;
+        cropperInstance.zoom(-0.15);
+    });
+
+    $('#btnCropZoomIn')?.addEventListener('click', () => {
+        if (!cropperInstance) return;
+        cropperInstance.zoom(0.15);
+    });
+
+    $('#btnCropRotateLeft')?.addEventListener('click', () => {
+        if (!cropperInstance) return;
+        cropperInstance.rotate(-90);
+    });
+
+    $('#btnCropRotateRight')?.addEventListener('click', () => {
+        if (!cropperInstance) return;
+        cropperInstance.rotate(90);
+    });
+
+    $('#btnCropReset')?.addEventListener('click', () => {
+        if (!cropperInstance) return;
+        cropperInstance.reset();
+        updateCropZoomLabel(cropBaseRatio);
+    });
+
     // Handle crop confirm
     $('#btnCropConfirm')?.addEventListener('click', () => {
         if (!cropperInstance) return;
@@ -1774,9 +1859,15 @@ function bindEvents() {
         const canvas = cropperInstance.getCroppedCanvas({
             width: 800,
             height: 800,
+            fillColor: '#ffffff',
             imageSmoothingEnabled: true,
             imageSmoothingQuality: 'high',
         });
+
+        if (!canvas) {
+            UI.toast('Gagal memproses gambar. Silakan coba lagi.', 'error');
+            return;
+        }
         
         canvas.toBlob((blob) => {
             if (!blob) {
@@ -1807,6 +1898,15 @@ function bindEvents() {
         if (cropperInstance) {
             cropperInstance.destroy();
             cropperInstance = null;
+        }
+
+        cropBaseRatio = 1;
+        updateCropZoomLabel(1);
+
+        const cropImage = $('#cropImage');
+        if (cropImage) {
+            cropImage.onload = null;
+            cropImage.removeAttribute('src');
         }
         
         // Reset file input
@@ -1999,7 +2099,6 @@ async function reload({ force = false } = {}) {
         UI.showState('hidden');
         updateFilterVisibility();
         switchView(state.view);
-        render();
 
         if (meta.unmappedColumns > 0) {
             UI.toast(meta.unmappedColumns + ' kolom pada berkas tidak dikenali dan diabaikan.', 'warn');
@@ -2022,6 +2121,7 @@ function start() {
     // Chart.js sekarang dimuat secara lazy, tidak perlu dicek di sini
     readUrl();
     bindEvents();
+    initAdhoc();
     reload();
 }
 
